@@ -1,10 +1,13 @@
 # Redline
 
 A full-screen rev display in the style of the G20 Live Cockpit (Sport). It shows a wide slanted
-rev bar, digital rpm, a big gear, speed, oil and water temperatures, and 12 shift lights. Upshifts
+rev bar, digital rpm, a big gear, speed, the oil, coolant and intake air temperatures, and 12 shift lights. Upshifts
 made by hand near your shift point are scored against it; everyday shifts well below it show as
 CRUISE and the gearbox's own shifts (D / S) as AUTO, left out of the score. A cold-engine guard holds the shift point down until
-the oil is warm. The main README's app table describes the screen itself.
+the oil is warm, and fades the rev bar yellow from it to the redline; *Yellow shift band on the rev bar* keeps such a
+band with the engine warm too, from the shift point (or 500 / 1000 / 1500 rpm before it) to the redline, as an M car's
+(off by default). The intake air temperature is the engine unit's (read-only UDS `22 F40F`, or OBD `01 0F`), asked
+every 2 s while the Tach page shows; the last reading stays up to 20 s when a read misses. The main README's app table describes the screen itself.
 
 This file is mostly about the **experimental** parts added on top. Each one is marked
 *(experimental)* in Settings:
@@ -161,7 +164,7 @@ missing falls back to Ubuntu.
   - **Gauge:** the shift lights (GT3, left to right, or off) and their colours (M, Race, one
     colour: the centre screen's too), which parts show (rev bar, gear, gear mode) and unlit
     segments (dim or hidden). Every part can be turned off, so the HUD can be, say, the lights alone.
-  - **Readouts:** *Engine*: RPM, Boost, Torque, Power, G-force, Knock, Tyres. *Temps*: Oil, Water,
+  - **Readouts:** *Engine*: RPM, Boost, Torque, Power, G-force, Knock, Tyres. *Temps*: Oil, Coolant,
     Gearbox, Outside, the cold-engine limit, and *Only when cold or hot*. Up to four show, in this
     order; when more are on, the last plain ones give way, so a cold or hot reading keeps its place.
     *Engine / Electric* switches to the electrical readouts: *12 V*: Charge, Voltage (every car);
@@ -189,8 +192,10 @@ missing falls back to Ubuntu.
 - **Shake on the limiter** (off by default): the whole picture jitters a couple of pixels while
   the bar, lights and gear flash red.
 
-**Sport and Comfort** (two HUD setups): the car's driving mode (FES `statusFESVehicleDynamicSwitchHMI`,
-as Live Data shows it) picks which one shows.
+**Sport and Comfort** (two HUD setups): on cars that report M Setup's engine setting through
+`MDrive.controlDisplayMSystems`, Engine Comfort, Sport and Sport+ select the corresponding HUD setup (whichever of it and the driving mode
+changed last counts).
+Otherwise the car's driving mode (FES `statusFESVehicleDynamicSwitchHMI`, as Live Data shows it) picks which one shows.
 
 - **Sport** is used in Sport, Sport+, Sport Individual and XtraBoost, a mode it doesn't know, or when the car
   doesn't send the mode, so the HUD never disappears for lack of a signal. Adaptive counts as Comfort, and so do a
@@ -673,6 +678,32 @@ new best, yellow within 0.1 s, red further off; it goes after knock and a shift 
 in `launch.json` and forgotten with *Reset all* on the Learned page. Times outside 1.8-30 s (1.7-28 s
 for 0-60) aren't counted.
 
+## Shift times, Pull, Kickdown, Cold vs hot
+
+Four pages after *HUD looks* (from Shift Lab, #253), measured from what the car sends anyway. Nothing
+is asked of the gearbox.
+
+- **Shift times**: every upshift under load (more than *Shift times: under load from*, 150 Nm by
+  default, or 0.08 g) is timed: it starts at the highest rpm just before the gear changes and ends
+  when the rpm per km/h matches the new gear (within 3 %). Average and best (the fastest 10 %, not
+  one lucky reading) per gear change, shown to 10 ms, the rpm
+  drop, the last ones with the lowest g during the shift. *Clear* (pressed twice) starts them over;
+  the ratios stay.
+- **Pull**: the g forward under load per gear and 250 rpm, one line per gear, and each gear's
+  strongest pull.
+- **Kickdown**: how long after a kick the revs rise and the lower gear is in, per driving mode, or
+  that the gearbox held the gear. The accelerator pedal is not read (its scaling is unchecked), so a
+  kick is a jump in engine torque of 150 Nm within 0.35 s up to at least 85 % of the full-load torque
+  the shift map learned at that rpm (none learned yet: no kicks), not within 1 s of a gear change, and
+  every time is marked as an estimate. A "held" is only logged when the revs rose.
+- **Cold vs hot**: the upshift times against the gearbox oil temperature (the same reading as the
+  HUD's, EGS or BasicDataSet), per temperature band, with the kickdowns.
+
+The ratios are the shift map's (`shiftmap.json`) for every gear it knows. A gear it doesn't know yet
+is learned here, only under load with the gear held and from readings within 3 %, so a coast with
+the clutch in or the converter open never moves it. The demo drive shows made-up data on these pages and is never measured. Times come from
+signals sent 10 to 50 times a second: a guide, not a lab figure.
+
 ## Files and logs
 
 Everything lives in the app's `data/` folder on the head unit
@@ -689,6 +720,7 @@ Everything lives in the app's `data/` folder on the head unit
 | `hudlead.json` | learned reaction time | < 50 B | when it moves |
 | `engine.json` | detected engine type | tiny | once |
 | `launch.json` | best launch times (0-100 km/h, 0-60 mph) | < 100 B | on a new best |
+| `shiftlab.json` | the shift timing pages: the last 200 timed upshifts, the ratios, the pull per gear, the last 120 kickdowns | about 10 to 60 KB | at most every 30 s after a new shift or kickdown, every 5 min when only the pull or the ratios moved, and when the app stops |
 
 Both logs keep at most two files, so Redline's logs never take more than about 1 MB: the oldest lines are
 dropped as new ones come. A line that would repeat (a unit not answering, knock, a low tyre, a plateau on the
@@ -779,6 +811,7 @@ Useful lines:
 | File | What |
 |---|---|
 | `main.js` | The app: the screen pages, settings, scoring, and the wiring of everything below |
+| `iat.js` | The intake air temperature for the Tach page, from the engine unit while that page shows |
 | `hud.js` | The HUD layer: connect, pace, smooth the rpm, decide what to show (readouts, grade, peak), send; `shiftCue()` (shared with the screen); the test pattern |
 | `hud-draw.js` | Drawing the HUD image: the six layouts, the palettes, 7-segment digits, lights, bar and bar graph, readouts, grade burst, shake, downshift arrows; the cached static layer |
 | `hud-theme.js` | What the HUD drawing files share: the grade colours, the grade burst's timing, label fitting |
