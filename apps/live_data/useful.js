@@ -7,6 +7,8 @@
  * car answers is shown; units that differ are converted (hPa / kPa / MPa -> bar, ml/s -> l/h ...).
  *   { name, c: [candidates], u: unit to show, d: decimals }
  *   { name, minus: [a, b], u, d }  a - b (each converted to u), e.g. boost = charge pressure - ambient
+ * all: 'name prefix' = every entry of this unit whose name starts with it, as one value (the misfires of all
+ * cylinders on one gauge); lambda: true = a lambda value, shown as AFR when Settings says so (units.js).
  * optional: bad: [raw values that mean "no data"] (a candidate with one is skipped, e.g. FFFF while
  * the engine is off), map: { raw: text }, lin: [a, b] (shown as a + b * value). Temperatures below
  * -45 °C count as no data (an unset sensor reads -48 or -273).
@@ -17,10 +19,14 @@
  * and rough-running counters are the whole engine's (DME8FF_R lists them up to 12 cylinders; 8 are used here).
  * BANK2(perBank): the second unit's (0x13) list, its cylinders named perBank + 1 .. (as S63TU_L0's texts have it:
  * "Zuendwinkel Zylinder 1 (Slave 5)"). Not checked on a car yet: the S63's master answered 4035 (issue #166).
+ * The engine units of B38, B48 and B58 share DME8FF_R, and a B48's answers the cylinder 5 and 6 identifiers too,
+ * so with one engine unit the cylinders past the engine's own count (its list of misfire monitors, main.js) are
+ * left out; while that list isn't known all six are listed.
  */
 /* KQE's quality range of a refuelling (Qualitaetsbereich 1 low, 2 medium, 3 high); 0: no refuelling in that place yet */
 const QUALITY = { 0: '-', 1: 'Low', 2: 'Medium', 3: 'High' };
-const cyl = (name, dids, extra, first) => dids.map((did, i) => Object.assign({ name: name + ', cylinder ' + ((first || 1) + i), c: [did] }, extra));
+/** per-cylinder entries; cyl: the cylinder's number, so an engine with fewer cylinders leaves the others out (main.js) */
+const cyl = (name, dids, extra, first) => dids.map((did, i) => Object.assign({ name: name + ', cylinder ' + ((first || 1) + i), c: [did], cyl: (first || 1) + i }, extra));
 /** a bank's per-cylinder list: cylinders 1..4 always, 5 and 6 only with one engine unit (on a twin they are bank 2's) */
 const bank = (name, dids, extra) => cyl(name, dids.slice(0, 4), extra).concat(cyl(name, dids.slice(4), Object.assign({ only: 'single' }, extra), 5));
 const IGN = ['4A49', '4A4A', '4A4C', '4A4D', '4A4E', '4A4F'], INJ = ['55B4', '55B5', '55B6', '55B7', '55B8', '55B9'];
@@ -110,6 +116,8 @@ const DME = [
         { name: 'Knock control adaptation', c: ['554A'], u: '°', d: 1 },
     ], cyl('Misfires', ['4B23', '4B24', '4B25', '4B30', '4B31', '4B32'], { d: 0 }),
     cyl('Misfires', ['4B33', '4B34'], { d: 0, only: 'twin' }, 7),
+    // every cylinder's misfires on one gauge, side by side (main.js: the entries above this unit has)
+    [{ name: 'Misfires, all cylinders', all: 'Misfires, cylinder ', d: 0 }],
     cyl('Rough running', ['4A30', '4A31', '4A32', '4A33', '4A34', '4A35'], { d: 1 }),
     cyl('Rough running', ['4A43', '4A44'], { d: 1, only: 'twin' }, 7)) },
     { group: 'VANOS and Valvetronic', items: [
@@ -121,8 +129,8 @@ const DME = [
         { name: 'Intake valve lift target', c: ['4603'], u: 'mm', d: 2 },
     ] },
     { group: 'Mixture and injectors', items: [
-        { name: 'Lambda', c: ['5889', '5640', 'OBD 34'], d: 3, bad: [65535] },
-        { name: 'Lambda target', c: ['5816', 'OBD 44'], d: 3, bad: [65535] },
+        { name: 'Lambda', c: ['5889', '5640', 'OBD 34'], d: 3, bad: [65535], lambda: true },
+        { name: 'Lambda target', c: ['5816', 'OBD 44'], d: 3, bad: [65535], lambda: true },
         { name: 'Short term fuel trim', c: ['OBD 06'], u: '%', d: 1 },
         { name: 'Long term fuel trim', c: ['OBD 07'], u: '%', d: 1 },
         { name: 'Mixture adaptation (factor)', c: ['4A9D'], d: 3 },
@@ -177,8 +185,8 @@ function BANK2(perBank) {
             { name: 'Exhaust camshaft target', c: ['452A'], u: '°', d: 1 },
         ] },
         { group: 'Mixture and injectors', items: [
-            { name: 'Lambda', c: ['5889', '5640'], d: 3, bad: [65535] },
-            { name: 'Lambda target', c: ['5816'], d: 3, bad: [65535] },
+            { name: 'Lambda', c: ['5889', '5640'], d: 3, bad: [65535], lambda: true },
+            { name: 'Lambda target', c: ['5816'], d: 3, bad: [65535], lambda: true },
             { name: 'Mixture adaptation (factor)', c: ['4A9D'], d: 3 },
             { name: 'Injector flow adaptation (mean)', c: ['546E'], d: 3 },
         ].concat(cyl('Injector correction', INJ.slice(0, n), { d: 3 }, n + 1)) },
